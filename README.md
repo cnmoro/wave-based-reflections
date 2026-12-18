@@ -1,18 +1,20 @@
 # Reflector
 
-A third-person expedition across five half-planets. A pulse sent on one world changes the lighting on the next.
+Reflector is a WebGL 2 game and lighting experiment built with Three.js. Each of its five half-planets has an independent gravity vector and a surface wave field.
 
-**[Play online on a phone or computer](https://cnmoro.github.io/wave_reflections/)** · [Wave lighting vs. ray casting](#how-wave-lighting-works) · [GPU timings](#what-the-ray-comparison-measures)
+**[Play online on a phone or computer](https://cnmoro.github.io/wave_reflections/)** · [Wave lighting vs. ray casting](#how-wave-lighting-works) · [GPU timings](#gpu-benchmarks)
 
-**Double-click [Reflector.html](Reflector.html) to play offline.** The file includes the game, art, and optional path tracer. Use a desktop browser with WebGL 2, floating-point render targets, and hardware acceleration. The Windows development launcher [Play.cmd](Play.cmd) runs the editable source with Node.js 20 or newer.
+- **Requirements** — WebGL 2, floating-point render targets and hardware acceleration.
+- **Offline build** — [Reflector.html](Reflector.html) bundles the game, assets and optional path tracer.
+- **Windows development launcher** — [Play.cmd](Play.cmd) runs the source with Node.js 20 or newer.
 
 ![Vesper landing site](docs/vesper.jpg)
 
 ## Play
 
-On touchscreens, drag the left stick to walk and push to its edge to sprint. Drag the scene with a second finger to aim. Tap **Jump** to leap. Use **Pulse** near the relay and **Hop** when close enough to travel. The pause menu can reset your position. Both orientations work. Mobile devices use a smaller render budget for shadows and reflections and require WebGL 2 with floating-point render targets.
+Activate each relay with **Pulse** (**Q**) within 7 m. Once the relay turns cyan, use **Hop** (**E**) within 3.35 m. The approach angle affects the phase offset transferred to the next planet. Returning to Vesper completes the route. Falling off the rim resets the player to the current landing site.
 
-Walk toward the orange marker. Within 7 m, press **Q** to send a pulse. Once the relay turns cyan, move within 3.35 m and press **E** to hop. Approach from a different angle to change the phase offset carried into the next world. Return to Vesper to finish. Falling off a rim recovers you at the current landing site.
+Touch controls support portrait and landscape. Drag the left stick to walk, push to the edge to sprint and drag the scene with a second finger to aim. **Jump**, **Pulse** and **Hop** are on-screen buttons. The pause menu includes a position reset. Mobile rendering uses lower shadow and reflection resolutions.
 
 | Input | Action |
 | --- | --- |
@@ -27,63 +29,69 @@ Walk toward the orange marker. Within 7 m, press **Q** to send a pulse. Once the
 
 The route runs through Vesper (0.72 g), Cinder (1.18 g), Halcyon (0.38 g), Orison (0.94 g), and Nacre (0.51 g). Each disk has a tilted local frame. The suit follows a guided transfer arc between surface frames. Other distant hemispheres are scenery. Progress lasts for the current session.
 
-[See Cinder reflected at the rim](docs/rim.jpg) · [View a transfer to Cinder](docs/crossing.jpg) · [Inspect the simulated field](docs/wave-lab.jpg)
+[Planar reflection](docs/rim.jpg) · [Planet transfer](docs/crossing.jpg) · [Signed amplitude](docs/wave-lab.jpg)
 
 ## How wave lighting works
 
-Imagine a lamp, a boulder and a patch of ground directly behind it. **Can light from the lamp reach that patch?**
+Reflector computes local illumination on each planet’s surface with a 2D finite-difference wave solver. Three.js rasterizes the 3D scene. Shadow maps determine sun visibility, and [planar reflection cameras](src/reflections.js) render neighbouring planets on wet surfaces. Nearby reflections update every frame. Distant reflections use cached views prioritized by camera displacement and age.
 
-With **basic ray casting**, a ray from the camera finds the first visible surface. To test direct light there, cast a second ray from the surface toward the lamp. If it hits the boulder first, the lamp contributes no direct light at that point. Finding light arriving by other paths takes additional work.
+### Ray casting vs. wave propagation
 
-With **Reflector’s wave solver**, the lamp continuously excites a grid laid across the planet. Each cell passes the disturbance to its neighbours. Part of the wave reflects from the boulder and part spreads around its edges. When the two fronts meet behind the boulder, two peaks add together. A peak and an equal trough cancel. The camera can move while that same field keeps evolving.
+| Property | Basic ray casting | Reflector wave solver |
+| --- | --- | --- |
+| Computation | Intersect a ray with geometry and select the nearest hit. | Update a persistent field on a grid in the planet’s local coordinates. |
+| Direct lighting | A shadow ray tests visibility between a surface point and a light. | Four continuous emitters inject amplitude into the grid. |
+| Obstacles | An intersection before the light blocks that direct path. Reflected paths require additional rays. | Zero-amplitude boundaries reflect waves. Propagation around edges produces diffraction. |
+| Interference | A visibility test carries no phase information. | Complex amplitudes add at each cell, producing constructive and destructive interference. |
+| Update cost | Each additional sample or bounce requires further intersection tests. | Each step reads four neighbours per active cell. Propagation over longer distances requires more steps. |
 
-### One GPU update
+### Field update
 
-Each playable planet has a **384 × 384 grid** covering its 52 m diameter. One cell spans about 13.5 cm. The [wave shader](src/field.js) stores two complex amplitudes per cell in a floating-point texture. Red and green hold the real and imaginary parts of the combined lamp wave. Blue and alpha hold the suit pulse separately. Each pair records both the strength of the wave and where it is in its cycle.
+Each playable disk spans 52 m on a 384 × 384 grid (13.54 cm per cell). The [GLSL solver](src/field.js) rotates three `RGBA16F` textures through the previous, current and next states. The `RG` channels store the real and imaginary components of the combined lamp field. The `BA` channels store the independent suit pulse.
 
-The GPU solves a damped wave equation using finite differences. Each step updates every active cell in parallel. Here is the rule for one component, where `u` is its current value.
+The shader applies a five-point finite-difference stencil to each component of the current state `u`.
 
 ```text
 laplacian = north + south + east + west - 4 * u
 next = (2 * u - (1 - loss) * previous + 0.4489 * laplacian) / (1 + loss) + drive
 ```
 
-- `previous` and `u` tell the solver how the wave was moving. Three textures rotate through the previous, current and next states.
-- The `laplacian` measures how much the cell differs from its four neighbours. The nominal wave speed is 0.67 cells per step. The update uses its square, `0.4489`.
-- `drive` adds the four lamps or the brief suit pulse to their respective channels. Rock cells stay at zero, reflecting waves. Extra `loss` in the outer 3 m absorbs waves near the rim.
+- `0.4489` is the squared Courant number (`0.67²`). At 180 steps/s, the nominal propagation speed is 16.3 m/s.
+- `loss` increases across the outer 3 m of the disk to attenuate outgoing waves.
+- `drive` injects the lamp signals and a 50-step pulse into their respective channels.
 
-At 180 steps per second, a disturbance travels about 16 m per second across the disk. That delay is part of the game. The relay waits for the pulse to arrive before it activates.
+The solver continuously updates the active planet’s field. During transfers, both the departure and destination fields advance. Other planets retain their last computed state.
 
-### From waves to pixels
+### Shading and relay phase
 
-The [material shader](src/light.js) needs brightness and a light direction. The solver first squares each complex amplitude’s magnitude (`R² + G²` for lamps and `B² + A²` for the pulse). It averages those energies over 4 × 4 blocks, estimates direction from phase differences between adjacent cells, then smooths the resulting 96 × 96 map with a Gaussian filter. The materials sample that map for diffuse light and glossy highlights.
+1. `meterShader` computes lamp energy (`R² + G²`) and pulse energy (`B² + A²`) per cell, then averages each over 4 × 4 blocks. Phase differences between adjacent cells provide a directional estimate.
+2. `integrateShader` applies a separable Gaussian filter to the 96 × 96 output. Filtering energy preserves interference within each cell while reducing visible fringes across the surface.
+3. The [material shader](src/light.js) samples the filtered map in local surface coordinates for diffuse and specular lighting. The contribution decays exponentially with height above the disk.
 
-**Why square first?** Two adjacent samples of +1 and −1 average to zero, even though each carries energy. Squaring first gives an average of 1. Waves can still cancel *at the same cell* before this step. The filter softens visible bands without changing the simulation. The [relay](src/main.js) reads the unfiltered pulse at two receivers and uses their phase difference to shift the timing of one lamp on the next planet.
-
-**Where does the reflection come from?** The waves model local lighting on a flat surface at game scale. Three.js rasterizes the 3D scene, shadow maps handle sunlight, and [mirrored cameras](src/reflections.js) draw the other half-planets in wet ground. Nearby reflections refresh every frame. Distant disks reuse earlier views between updates. To see this in action, walk past Vesper’s first gate toward the rim and look slightly right for [Cinder’s orange edge reflected in the wet rock](docs/rim.jpg).
+The [relay](src/main.js) samples the unfiltered pulse at two receiver strips six cells apart. `Field.receiverLag()` computes their phase difference as `arg(Σ conj(left) × right)`. The destination planet applies this angle as a phase offset to one relay emitter.
 
 ## Wave lab
 
-Open **Wave lab** or press **L**. Enable **View the surface from above** and **Show signed amplitude in slow motion**, then select **Emit pulse**. Watch the green pulse spread around rocks. Amber and blue show opposite signs of the lamp wave. Try changing the wavelength, then turn off signed amplitude to see the filtered lighting. Closing the lab restores normal speed and shading.
+Open **Wave lab** with **L** or the waveform button. **Show signed amplitude in slow motion** reduces the simulation rate to 24 steps/s. Amber and blue encode opposite signs of the lamp field. Green indicates the suit pulse. The lab also provides an overhead view, wavelength control and manual pulse emission.
 
-### What the ray comparison measures
+### GPU benchmarks
 
-**Compare 2D rays** tests both methods on the same surface grid. The [reference shader](src/field.js) goes beyond a single visibility test. From each open cell it samples 1, 8 or 64 directions, checks the nearest hit among 12 circular rocks and four lamps, and allows up to two reflections. It averages the light returned by those paths. Both methods run the same final filter.
+**Compare 2D rays** runs both shaders on the same 384 × 384 grid. The [2D ray tracer](src/field.js) samples 1, 8 or 64 directions per active cell. Each path tests 12 circular obstacles and four lamps, with up to two specular reflections. The wave pass advances three steps from an existing field. Both passes include the same spatial filter.
 
 | GPU work on Vesper | Wave solver | 1 ray per cell | 8 rays per cell | 64 rays per cell |
 | --- | ---: | ---: | ---: | ---: |
 | Lighting update with filter | 0.03077 ms | 0.02467 ms | 0.08127 ms | 0.47731 ms |
 | Full game frame | 2.386 ms | — | — | 2.859 ms |
 
-These are medians of nine GPU timings on an RTX 5060 Ti at 1920 × 1080. One ray per cell gave the fastest lighting update. At 64 rays per cell, the wave update was **15.51× faster** and the full frame was **1.20× faster**.
+Values are medians of nine GPU timings on an RTX 5060 Ti at 1920 × 1080. A single ray per cell had the lowest lighting cost. At 64 rays per cell, the wave solver achieved a **15.51× speedup for lighting** and a **1.20× speedup for the full frame**, including shadows, reflections and rasterization.
 
-**Where the time goes.** Each extra ray adds intersection tests. The wave solver reuses its previous state and takes three steps in this benchmark, reading the same four neighbours per cell each time. Both frame timings also include the cost of shadows, reflections and drawing the scene. Starting from zero, a full grid crossing took 574 steps and 3.921 ms in a separate measurement. The two methods differ in propagation delay, interference and image quality.
+A separate cold-start measurement took 3.921 ms for 574 steps across the grid. The two algorithms differ in propagation delay, interference and sampling noise. The timings do not establish equivalent image quality.
 
-**Compare full 3D path tracing** runs a separate [path tracer](src/reference.js) on a static copy of the scene. It times one new sample per pixel and accumulates 12 samples per pixel for the preview. Expect a short pause while geometry and shaders are prepared.
+**Compare full 3D path tracing** benchmarks a separate [WebGL path tracer](src/reference.js) on a static scene snapshot. The timed pass adds one sample per pixel with three bounces. The preview accumulates 12 samples per pixel. Geometry preparation and shader compilation are excluded.
 
-See [the experiment and limitations](docs/lighting.md) and [the raw measurements](docs/measurements.json).
+[Methodology and limitations](docs/lighting.md) · [Raw GPU measurements](docs/measurements.json)
 
-## Work on the project
+## Development
 
 All runtime dependencies are local. No package installation is required to run or build.
 
