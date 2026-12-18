@@ -1,0 +1,4 @@
+.tools/
+captures/
+node_modules/
+*.log
