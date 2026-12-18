@@ -3,3 +3,4 @@ captures/
 node_modules/
 *.log
 *.mp4
+/video/

@@ -73,6 +73,8 @@ node test/game.mjs --offline --benchmark
 
 The first check verifies cross-world reflections, spatial filtering, pulse travel, wave reflection, interference, jumping, the lab, all five transfers and restart. The second saves raw timings to `captures/measurements.json`. Omit `--offline` to test the editable source while the server is running on port 4173. Test-only instrumentation is enabled by the `?test` URL query.
 
+With the game server running, `node test/touch.mjs` tests simultaneous movement and camera input, jumping, reset, rotation, the lab and a transfer in a simulated phone browser. To check a deployment, supply a URL ending in a slash as the first argument.
+
 ## Art and software credits
 
 - Terrain uses [Rocks Ground 06](https://polyhaven.com/a/rocks_ground_06) by Rob Tuytel, Poly Haven, CC0. The 2K albedo, OpenGL normal, roughness and displacement maps are in `assets/`.
