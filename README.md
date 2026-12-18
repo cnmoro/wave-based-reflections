@@ -2,11 +2,15 @@
 
 A third-person expedition across five half-planets. A pulse sent on one world changes the lighting on the next.
 
+**[Play online on a phone or computer](https://cnmoro.github.io/wave_reflections/)**
+
 **Double-click [Reflector.html](Reflector.html) to play offline.** The file includes the game, art, and optional path tracer. Use a desktop browser with WebGL 2, floating-point render targets, and hardware acceleration. The Windows development launcher [Play.cmd](Play.cmd) runs the editable source with Node.js 20 or newer.
 
 ![Vesper landing site](docs/vesper.jpg)
 
 ## Play
+
+On touchscreens, drag the left stick to walk and push to its edge to sprint. Drag the scene with a second finger to aim. Tap **Jump** to leap. Use **Pulse** near the relay and **Hop** when close enough to travel. The pause menu can reset your position. Both orientations work. Mobile devices use a smaller render budget for shadows and reflections and require WebGL 2 with floating-point render targets.
 
 Walk toward the orange marker. Within 7 m, press **Q** to send a pulse. Once the relay turns cyan, move within 3.35 m and press **E** to hop. Approach from a different angle to change the phase offset carried into the next world. Return to Vesper to finish. Falling off a rim recovers you at the current landing site.
 

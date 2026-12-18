@@ -1,6 +1,6 @@
 {
   "name": "reflector",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A field experiment on five half-planets",
   "type": "module",
   "private": true,
@@ -8,7 +8,8 @@
     "build": "node build.mjs",
     "start": "node server.mjs --open",
     "test": "node --test test/physics.test.mjs",
-    "check:game": "node test/game.mjs"
+    "check:game": "node test/game.mjs",
+    "check:touch": "node test/touch.mjs"
   },
   "engines": { "node": ">=20" },
   "devDependencies": { "playwright-core": "1.56.1" }
